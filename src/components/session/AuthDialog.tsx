@@ -9,7 +9,7 @@ import type { AuthIntent, SessionUser } from './SessionProvider';
 /**
  * Sign-up / sign-in dialog (original Navesta look): name + mobile, a 6-digit
  * SMS code, then a welcome step that continues the journey the customer
- * started. Accounts that use email still sign in with a password.
+ * started. Email accounts get the code by email (or can use their password).
  */
 
 type Mode = 'signup' | 'login';
@@ -45,7 +45,7 @@ export default function AuthDialog({
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [acceptMarketing, setAcceptMarketing] = useState(false);
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
-  const [challenge, setChallenge] = useState<{ id: string; sentTo: string; devCode?: string; kind: 'phone' | 'twofactor' } | null>(null);
+  const [challenge, setChallenge] = useState<{ id: string; sentTo: string; devCode?: string; kind: 'phone' | 'email' | 'twofactor' } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -91,6 +91,15 @@ export default function AuthDialog({
     if (mode === 'signup') trackStep('signup', 'code_sent');
   };
 
+  const sendEmailCode = async (email: string) => {
+    await ensureCsrf();
+    const res: any = await api.post('/auth/email/send-otp', { email });
+    const devCode: string | undefined = res.data.devCode;
+    setChallenge({ id: res.data.challengeId, sentTo: res.data.email, devCode, kind: 'email' });
+    setOtp(devCode ? devCode.split('') : ['', '', '', '', '', '']);
+    setStep('otp');
+  };
+
   const handleSignupSubmit = async () => {
     if (!name.trim()) return fail('Please enter your name');
     if (!phone.trim()) return fail('Please enter your mobile number');
@@ -111,15 +120,10 @@ export default function AuthDialog({
     if (!value) return fail('Please enter your email or phone');
     setError(null);
 
-    // Email accounts sign in with their password
-    if (value.includes('@')) {
-      setStep('password');
-      return;
-    }
-
     setBusy(true);
     try {
-      await sendCode(value);
+      // Email: code by email (password still available on the next step)
+      await (value.includes('@') ? sendEmailCode(value) : sendCode(value));
     } catch (e: any) {
       fail(e.message);
     } finally {
@@ -149,11 +153,20 @@ export default function AuthDialog({
       const res: any =
         challenge.kind === 'twofactor'
           ? await api.post('/auth/login/verify-otp', { challengeId: challenge.id, code })
-          : await api.post('/auth/phone/verify-otp', {
-              challengeId: challenge.id,
-              code,
-              ...(mode === 'signup' ? { name: name.trim(), acceptTerms, acceptMarketing } : {}),
-            });
+          : challenge.kind === 'email'
+            ? await api.post('/auth/email/verify-otp', { challengeId: challenge.id, code })
+            : await api.post('/auth/phone/verify-otp', {
+                challengeId: challenge.id,
+                code,
+                ...(mode === 'signup' ? { name: name.trim(), acceptTerms, acceptMarketing } : {}),
+              });
+      if (res.data.requiresOtp) {
+        // Account has SMS sign-in codes switched on: second code by SMS
+        setChallenge({ id: res.data.challengeId, sentTo: res.data.phoneHint, kind: 'twofactor' });
+        setOtp(['', '', '', '', '', '']);
+        setNotice('Now enter the code sent to your phone.');
+        return;
+      }
       finish(res.data.user);
     } catch (e: any) {
       fail(e.message);
@@ -187,7 +200,8 @@ export default function AuthDialog({
   const resend = async () => {
     setError(null);
     try {
-      await sendCode(mode === 'signup' ? phone : contact);
+      if (challenge?.kind === 'email') await sendEmailCode(contact.trim());
+      else await sendCode(mode === 'signup' ? phone : contact);
       setNotice('A new code has been sent.');
     } catch (e: any) {
       fail(e.message);
@@ -280,7 +294,7 @@ export default function AuthDialog({
           )}
           {step === 'otp' && challenge?.devCode && (
             <div className="p-3 rounded-lg bg-amber-50 border border-dashed border-amber-300 text-amber-800 text-xs font-semibold">
-              Development mode: code pre-filled ({challenge.devCode}). Real SMS is sent once a provider is set up.
+              Test mode: code pre-filled ({challenge.devCode}). Real {challenge.kind === 'email' ? 'emails are' : 'SMS is'} sent once a provider is set up.
             </div>
           )}
 
@@ -343,7 +357,7 @@ export default function AuthDialog({
               </div>
               <button type="submit" className="btn-primary w-full !py-3 font-bold cursor-pointer" disabled={busy}>
                 {busy ? spinner : null}
-                {busy ? 'Sending…' : contact.includes('@') ? 'Continue' : 'Send OTP'}
+                {busy ? 'Sending…' : 'Send OTP'}
                 {!busy && <ArrowRight className="w-4 h-4 ml-1.5" />}
               </button>
             </>
@@ -400,12 +414,20 @@ export default function AuthDialog({
                   />
                 ))}
               </div>
-              {challenge.kind === 'phone' && (
+              {challenge.kind !== 'twofactor' && (
                 <p className="text-xs text-slate-500">
                   Didn&apos;t receive it?{' '}
                   <button type="button" onClick={resend} className={link}>
                     Resend code
                   </button>
+                  {challenge.kind === 'email' && (
+                    <>
+                      {' · '}
+                      <button type="button" onClick={() => { setError(null); setNotice(null); setStep('password'); }} className={link}>
+                        Use password instead
+                      </button>
+                    </>
+                  )}
                 </p>
               )}
               <button type="submit" className="btn-primary w-full !py-3 font-bold cursor-pointer" disabled={busy}>
@@ -422,7 +444,7 @@ export default function AuthDialog({
                     type="button"
                     className={link}
                     onClick={() => {
-                      setPhone(contact);
+                      if (!contact.includes('@')) setPhone(contact);
                       switchMode('signup');
                     }}
                   >
