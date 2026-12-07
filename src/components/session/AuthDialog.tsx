@@ -162,8 +162,8 @@ export default function AuthDialog({
               });
       if (res.data.requiresOtp) {
         // Account has SMS sign-in codes switched on: second code by SMS
-        setChallenge({ id: res.data.challengeId, sentTo: res.data.phoneHint, kind: 'twofactor' });
-        setOtp(['', '', '', '', '', '']);
+        setChallenge({ id: res.data.challengeId, sentTo: res.data.phoneHint, devCode: res.data.devCode, kind: 'twofactor' });
+        setOtp(res.data.devCode ? res.data.devCode.split('') : ['', '', '', '', '', '']);
         setNotice('Now enter the code sent to your phone.');
         return;
       }
@@ -184,8 +184,8 @@ export default function AuthDialog({
       const res: any = await api.post('/auth/login', { email: contact.trim(), password });
       if (res.data.requiresOtp) {
         // Account has SMS sign-in codes switched on
-        setChallenge({ id: res.data.challengeId, sentTo: res.data.phoneHint, kind: 'twofactor' });
-        setOtp(['', '', '', '', '', '']);
+        setChallenge({ id: res.data.challengeId, sentTo: res.data.phoneHint, devCode: res.data.devCode, kind: 'twofactor' });
+        setOtp(res.data.devCode ? res.data.devCode.split('') : ['', '', '', '', '', '']);
         setStep('otp');
       } else {
         finish(res.data.user);

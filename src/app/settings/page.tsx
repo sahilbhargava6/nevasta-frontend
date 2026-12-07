@@ -134,9 +134,15 @@ export default function SettingsPage() {
     setOtpMsg(null);
     setError(null);
     try {
-      await api.post('/users/me/phone/send-code');
+      const res: any = await api.post('/users/me/phone/send-code');
       setOtpSent(true);
-      setOtpMsg('A 6-digit verification code was sent to your registered phone number.');
+      // Test servers return the code (no SMS is sent): pre-fill it
+      if (res.data?.devCode) {
+        setOtpCode(res.data.devCode);
+        setOtpMsg(`Test mode: code pre-filled (${res.data.devCode}). Real SMS is sent once a provider is set up.`);
+      } else {
+        setOtpMsg('A 6-digit verification code was sent to your registered phone number.');
+      }
     } catch (err: any) {
       setError(err.response?.data?.error || err.message || 'Failed to send verification code.');
     } finally {
@@ -215,6 +221,8 @@ export default function SettingsPage() {
     try {
       const res: any = await api.post('/users/me/delete-code');
       setDeleteCodeHint(res.data?.phoneHint ?? 'your phone');
+      // Test servers return the code (no SMS is sent): pre-fill it
+      if (res.data?.devCode) setDeleteCode(res.data.devCode);
     } catch (err: any) {
       setDeleteError(err.response?.data?.error || err.message || 'Could not send the code. Try again.');
     } finally {
