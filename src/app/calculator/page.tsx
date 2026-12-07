@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Navbar from '@/components/Navbar';
 import AuthModal from '@/components/AuthModal';
 import {
@@ -22,6 +22,16 @@ import {
 
 export default function CalculatorPage() {
   const [authOpen, setAuthOpen] = useState(false);
+
+  // Printed roadmap's date and reference: made in the browser, so the server-rendered
+  // page and the browser's first render match (React hydration error #418 otherwise)
+  const [printStamp, setPrintStamp] = useState<{ date: string; ref: string } | null>(null);
+  useEffect(() => {
+    setPrintStamp({
+      date: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }),
+      ref: Date.now().toString().slice(-6),
+    });
+  }, []);
 
   // Simulator State
   const [loanAmt, setLoanAmt] = useState(600000);
@@ -289,9 +299,9 @@ export default function CalculatorPage() {
             <span className="font-bold uppercase tracking-wider text-slate-900 block">
               Official Debt Freedom Roadmap
             </span>
-            <span>Date: {new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
+            <span>Date: {printStamp?.date}</span>
             <span className="block font-mono text-[10px] text-slate-400 mt-0.5">
-              Ref: NAV-{Date.now().toString().slice(-6)}
+              Ref: NAV-{printStamp?.ref}
             </span>
           </div>
         </div>
